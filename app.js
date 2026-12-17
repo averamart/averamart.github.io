@@ -660,28 +660,27 @@ if('serviceWorker' in navigator){
    পরের মাসগুলোর শুরুর জের নিজে থেকেই ঠিক হয়ে যায়। লক করা মাসের হিসাব "স্ন্যাপশট" হিসেবে স্থির থাকে।
    ============================================================ */
 const BN_MONTHS = ['জানুয়ারি','ফেব্রুয়ারি','মার্চ','এপ্রিল','মে','জুন','জুলাই','আগস্ট','সেপ্টেম্বর','অক্টোবর','নভেম্বর','ডিসেম্বর'];
-/* ---- হিসাবের "মাস" = ১৬ তারিখ থেকে পরের মাসের ১৫ তারিখ ----
-   যেমন ১৬ অক্টোবর – ১৫ নভেম্বর = "অক্টোবর"। মাসের চাবি (key) এখনো "YYYY-MM" (শুরুর মাসের নামে), তাই
-   ডেটাবেজে রাখা কোনো তারিখ বদলাতে হয় না — তারিখ দেখে মাস নিজে থেকেই হিসাব হয়। */
-const PERIOD_START_DAY = 16;
+/* ---- হিসাবের "মাস" = মাসের ১ তারিখ থেকে মাসের শেষ দিন (ক্যালেন্ডার মাস) ----
+   যেমন ১ ডিসেম্বর – ৩১ ডিসেম্বর = "ডিসেম্বর"। মাসের চাবি (key) "YYYY-MM"। ডেটাবেজে রাখা কোনো তারিখ বদলাতে হয় না —
+   তারিখ দেখে মাস নিজে থেকেই হিসাব হয়, তাই আগের সব এন্ট্রি নিজে থেকে নতুন মাসে সাজিয়ে যায়। */
 const BN_MONTHS_SHORT = ['জানু','ফেব্রু','মার্চ','এপ্রিল','মে','জুন','জুলাই','আগস্ট','সেপ্টে','অক্টো','নভে','ডিসে'];
 function bnNum(n){ return String(n).replace(/\d/g, d => '০১২৩৪৫৬৭৮৯'[d]); }
 function monthLabel(m){ const p = String(m).split('-'); return (BN_MONTHS[Number(p[1])-1] || p[1]) + ' ' + p[0]; }
 function mOf(d){
   if(!(typeof d==='string' && /^\d{4}-\d{2}/.test(d))) return '';
-  if(d.length < 10) return d.slice(0,7);                       // শুধু বছর-মাস থাকলে যেমন আছে
-  return Number(d.slice(8,10)) >= PERIOD_START_DAY ? d.slice(0,7) : addMonths(d.slice(0,7), -1);
+  return d.slice(0,7);
 }
 function curMonth(){ return mOf(todayStr()); }
 function addMonths(m, n){
   const p = m.split('-'); const d = new Date(Date.UTC(Number(p[0]), Number(p[1])-1+n, 1));
   return d.getUTCFullYear() + '-' + String(d.getUTCMonth()+1).padStart(2,'0');
 }
-function monthStart(m){ return m + '-' + String(PERIOD_START_DAY).padStart(2,'0'); }                       // মাসের প্রথম দিন (১৬)
-function monthEnd(m){ return addMonths(m, 1) + '-' + String(PERIOD_START_DAY-1).padStart(2,'0'); }        // মাসের শেষ দিন (পরের মাসের ১৫)
+function lastDayOfMonth(m){ const p = m.split('-'); return new Date(Date.UTC(Number(p[0]), Number(p[1]), 0)).getUTCDate(); }
+function monthStart(m){ return m + '-01'; }                                                    // মাসের প্রথম দিন
+function monthEnd(m){ return m + '-' + String(lastDayOfMonth(m)).padStart(2,'0'); }           // মাসের শেষ দিন (২৮/২৯/৩০/৩১)
 function monthRangeText(m){
-  const a = Number(String(m).split('-')[1]), b = Number(String(addMonths(m,1)).split('-')[1]);
-  return `${bnNum(PERIOD_START_DAY)} ${BN_MONTHS_SHORT[a-1]} – ${bnNum(PERIOD_START_DAY-1)} ${BN_MONTHS_SHORT[b-1]}`;
+  const mi = Number(String(m).split('-')[1]);
+  return `${bnNum(1)} ${BN_MONTHS_SHORT[mi-1]} – ${bnNum(lastDayOfMonth(m))} ${BN_MONTHS_SHORT[mi-1]}`;
 }
 function fmtDT(iso){ try{ return new Date(iso).toLocaleString('en-GB',{timeZone:'Asia/Dhaka', day:'2-digit', month:'short', year:'numeric', hour:'2-digit', minute:'2-digit'}); }catch(e){ return ''; } }
 const r2 = n => Math.round(Number(n||0)*100)/100;
@@ -872,7 +871,7 @@ function renderClosing(){
     </div>
     <div class="panel">
       <h3>মাসভিত্তিক ক্লোজিং</h3>
-      <p style="font-size:12.5px;color:var(--text-muted);">এখানে প্রতিটি মাস ১৬ তারিখ থেকে পরের মাসের ১৫ তারিখ পর্যন্ত (যেমন ১৬ অক্টোবর – ১৫ নভেম্বর = অক্টোবর)। মাস শেষ হলে হিসাব মিলিয়ে "ক্লোজ ও লক করুন" চাপুন। লক করা মাসের তারিখে কোনো অর্ডার, ক্রয়, খরচ/আয় যোগ, সংশোধন বা মোছা যায় না। লক ক্রমানুসারে (পুরোনো থেকে নতুন) করতে হয়।</p>
+      <p style="font-size:12.5px;color:var(--text-muted);">এখানে প্রতিটি মাস ১ তারিখ থেকে মাসের শেষ দিন পর্যন্ত (যেমন ১ ডিসেম্বর – ৩১ ডিসেম্বর = ডিসেম্বর)। মাস শেষ হলে হিসাব মিলিয়ে \"ক্লোজ ও লক করুন\" চাপুন। লক করা মাসের তারিখে কোনো অর্ডার, ক্রয়, খরচ/আয় যোগ, সংশোধন বা মোছা যায় না। লক ক্রমানুসারে (পুরোনো থেকে নতুন) করতে হয়।</p>
       <div class="table-wrap"><table><thead><tr>
         <th>মাস</th><th>অবস্থা</th><th>বিক্রয়</th><th>নিট লাভ</th><th>মাস শেষের স্টক মূল্য</th><th>একশন</th><th>রিপোর্ট</th>
       </tr></thead><tbody>${rows}</tbody></table></div>
