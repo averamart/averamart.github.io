@@ -201,7 +201,8 @@ function saveCollection(name, arr){
   let size = 0; try{ size = JSON.stringify(arr).length; }catch(e){}
   if(size > 980000){ alert('🛑 ' + name + '-এর ডেটা Firebase-এর ১ MB সীমায় পৌঁছে গেছে — সংরক্ষণ করা যাচ্ছে না। ডেভেলপারকে জানান (সেটিংস → ডেটা ব্যবহার দেখুন)।'); return false; }
   CACHE[name] = arr;
-  docRef(name).set({items: arr}).catch(e => saveFailed(name, e));
+  try{ docRef(name).set({items: arr}).catch(e => saveFailed(name, e)); }
+  catch(e){ CACHE[name] = prev; saveFailed(name, e); return false; }   // Firestore অবৈধ ডেটা হলে সঙ্গে সঙ্গে ছুঁড়ে দেয় — আগে এটা নীরবে হারিয়ে যেত
   return true;
 }
 function saveSettings(obj){ CACHE.settings = obj; try{ qrPrep(); }catch(e){} docRef('settings').set(obj).catch(e => saveFailed('settings', e)); }
@@ -763,7 +764,7 @@ function liveFigures(m, idx){
 function monthData(m, idx){
   const c = closingRec(m);
   let d;
-  if(c && c.locked && c.snap){ d = {...c.snap, locked:true, lockedAt:c.lockedAt}; }
+  if(c && c.locked && c.snap){ d = {...unpackSnap(c.snap), locked:true, lockedAt:c.lockedAt}; }
   else { d = liveFigures(m, idx); d.locked = false; }
   d.month = m;
   d.gross = r2(d.revenue - d.cogs);
@@ -793,7 +794,18 @@ let VIEW_MONTH = curMonth();
 function onViewMonth(sel){ VIEW_MONTH = sel.value; (currentPage==='profitloss' ? renderProfitLoss : renderInventory)(); }
 function viewMonthReport(m, page){ VIEW_MONTH = m; go(page); }
 
-function snapshotOf(m){ const f = liveFigures(m); return f; }
+// Firebase-এ অ্যারের ভেতরে অ্যারে রাখা যায় না — তাই স্ন্যাপশটের rows/cap লেখা (JSON) আকারে জমে; পড়ার সময় monthData আবার খুলে নেয়।
+function snapshotOf(m){
+  const f = liveFigures(m);
+  const snap = Object.assign({}, f, {rows: JSON.stringify(f.rows||[]), cap: JSON.stringify(f.cap||[]), packed: 1});
+  return JSON.parse(JSON.stringify(snap));   // undefined মান বাদ যায়
+}
+function unpackSnap(sn){
+  const o = Object.assign({}, sn);
+  if(typeof o.rows === 'string'){ try{ o.rows = JSON.parse(o.rows); }catch(e){ o.rows = []; } }
+  if(typeof o.cap === 'string'){ try{ o.cap = JSON.parse(o.cap); }catch(e){ o.cap = []; } }
+  return o;
+}
 function lockMonth(m){
   if(!isAdmin()){ alert('মাস লক করা শুধু অ্যাডমিন করতে পারবেন।'); return; }
   if(m >= curMonth()){ alert('চলমান মাস শেষ হওয়ার পরই সেই মাস লক করা যাবে।'); return; }
@@ -805,7 +817,7 @@ function lockMonth(m){
   const old = closingRec(m) || {};
   const list = (CACHE.closings||[]).filter(c => c.month !== m);
   list.push({month:m, locked:true, lockedAt:now, lockedBy:'admin', snap:snapshotOf(m), log:(old.log||[]).concat([{t:now, a:'lock'}])});
-  saveCollection('closings', list);
+  if(saveCollection('closings', list) === false) return;
   setFlash('closing', `✅ ${monthLabel(m)} মাসের হিসাব ক্লোজ ও লক হয়েছে। মাস শেষের স্টক ও জমা পরের মাসে জের হিসেবে যোগ হয়ে গেছে।`, []);
   renderClosing(); toTop();
 }
@@ -5011,7 +5023,7 @@ document.addEventListener('DOMContentLoaded', () => {
 /* ============================================================
    APP VERSION / LAST UPDATED
    ============================================================ */
-const APP_VERSION = '৫.২০';
+const APP_VERSION = '৫.২২';
 const APP_UPDATED_FALLBACK = '2026-10-30T18:00:00+06:00';   // নতুন সংস্করণ বানালে এই তারিখ বদলান (সার্ভার Last-Modified না দিলে এটাই দেখায়, শুধু তারিখ)
 function fmtUpdated(d){
   try{
